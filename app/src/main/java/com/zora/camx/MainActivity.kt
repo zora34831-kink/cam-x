@@ -61,6 +61,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -103,8 +104,8 @@ private fun CamXApp(executor: ExecutorService) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        hasPermission = result[Manifest.permission.CAMERA] == true
-        hasMicPermission = result[Manifest.permission.RECORD_AUDIO] == true
+        if (result.containsKey(Manifest.permission.CAMERA)) hasPermission = result[Manifest.permission.CAMERA] == true
+        if (result.containsKey(Manifest.permission.RECORD_AUDIO)) hasMicPermission = result[Manifest.permission.RECORD_AUDIO] == true
     }
 
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
