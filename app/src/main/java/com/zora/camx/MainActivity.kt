@@ -32,6 +32,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -292,7 +293,7 @@ private fun CamXApp(executor: ExecutorService) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     GlassIcon(Icons.Default.Settings, "Stabilizer") { stabilizer = !stabilizer; status = if (stabilizer) "Stabilizer aktif (jika didukung)" else "Stabilizer nonaktif" }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Row(Modifier.background(Glass, RoundedCornerShape(30.dp)).border(1.dp, White.copy(.16f), RoundedCornerShape(30.dp)).padding(4.dp)) {
+                        Row(Modifier.animateContentSize().background(Glass, RoundedCornerShape(30.dp)).border(1.dp, White.copy(.16f), RoundedCornerShape(30.dp)).padding(4.dp)) {
                             listOf("FOTO", "VIDEO", "LIVE").forEach { item ->
                                 Box(Modifier.background(if (mode == item) Cyan.copy(.22f) else Color.Transparent, RoundedCornerShape(24.dp)).clickable { mode = item }.padding(horizontal = 14.dp, vertical = 9.dp)) {
                                     Text(item, color = if (mode == item) Cyan else White.copy(.7f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
