@@ -18,6 +18,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.MediaStoreOutputOptions
@@ -35,6 +37,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -122,6 +126,8 @@ private fun CamXApp(executor: ExecutorService) {
     var infoOpen by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Siap mengambil gambar") }
     var livePhoto by remember { mutableStateOf(false) }
+    var qualityProfile by remember { mutableStateOf("HD") }
+    var qualityMenu by remember { mutableStateOf(false) }
 
     fun bindCamera(view: PreviewView, useStabilizer: Boolean) {
         val future = ProcessCameraProvider.getInstance(context)
@@ -136,10 +142,24 @@ private fun CamXApp(executor: ExecutorService) {
                     )
                 }
                 val preview = previewBuilder.build().also { it.setSurfaceProvider(view.surfaceProvider) }
-                val capture = ImageCapture.Builder()
+                val imageBuilder = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setJpegQuality(100)
-                    .build()
+                if (qualityProfile == "ULTRA HD") {
+                    imageBuilder.setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                            .build()
+                    )
+                }
+                if (qualityProfile == "HDR") {
+                    Camera2Interop.Extender(imageBuilder)
+                        .setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_MODE,
+                            android.hardware.camera2.CaptureRequest.CONTROL_MODE_USE_SCENE_MODE)
+                        .setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_SCENE_MODE,
+                            android.hardware.camera2.CaptureRequest.CONTROL_SCENE_MODE_HDR)
+                }
+                val capture = imageBuilder.build()
                 val recorder = Recorder.Builder()
                     .setQualitySelector(QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
                     .build()
@@ -158,7 +178,7 @@ private fun CamXApp(executor: ExecutorService) {
         }, ContextCompat.getMainExecutor(context))
     }
 
-    LaunchedEffect(hasPermission, previewView, stabilizer) {
+    LaunchedEffect(hasPermission, previewView, stabilizer, qualityProfile) {
         val view = previewView
         if (hasPermission && view != null) bindCamera(view, stabilizer)
     }
@@ -214,7 +234,21 @@ private fun CamXApp(executor: ExecutorService) {
             if (hasPermission) {
                 AndroidView(
                     factory = { ctx -> PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE; previewView = this } },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().pointerInput(mode) {
+                        var drag = 0f
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { _, amount -> drag += amount },
+                            onDragEnd = {
+                                if (kotlin.math.abs(drag) > 70f) {
+                                    val modes = listOf("FOTO", "VIDEO", "LIVE")
+                                    val index = modes.indexOf(mode)
+                                    mode = modes[(index + if (drag < 0) 1 else modes.size - 1) % modes.size]
+                                }
+                                drag = 0f
+                            },
+                            onDragCancel = { drag = 0f }
+                        )
+                    }
                 )
             } else {
                 Column(Modifier.align(Alignment.Center).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -270,8 +304,41 @@ private fun CamXApp(executor: ExecutorService) {
                 }
                 Spacer(Modifier.height(17.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Box(Modifier.size(58.dp).background(Glass, CircleShape).border(1.dp, White.copy(.25f), CircleShape), contentAlignment = Alignment.Center) {
-                        Text("HD", color = White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Box {
+                        Box(
+                            Modifier.background(Glass, RoundedCornerShape(18.dp))
+                                .border(1.dp, Cyan.copy(.42f), RoundedCornerShape(18.dp))
+                                .clickable { qualityMenu = true }
+                                .padding(horizontal = 15.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(qualityProfile, color = Cyan, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                                Text("KUALITAS", color = White.copy(.65f), fontSize = 8.sp, letterSpacing = 1.sp)
+                            }
+                        }
+                        DropdownMenu(expanded = qualityMenu, onDismissRequest = { qualityMenu = false },
+                            modifier = Modifier.background(Color(0xF21A2A39))) {
+                            listOf("HD", "HDR", "ULTRA HD").forEach { profile ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(profile, color = if (qualityProfile == profile) Cyan else White, fontWeight = FontWeight.Bold)
+                                            Text(when (profile) {
+                                                "HD" -> "Foto tajam, pemrosesan cepat"
+                                                "HDR" -> "Rentang cahaya lebih luas jika didukung"
+                                                else -> "Resolusi tertinggi yang tersedia"
+                                            }, color = White.copy(.58f), fontSize = 10.sp)
+                                        }
+                                    },
+                                    onClick = {
+                                        qualityProfile = profile
+                                        qualityMenu = false
+                                        status = "Mode $profile dipilih"
+                                    }
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.width(35.dp))
                     val shutterScale by animateFloatAsState(if (isRecording) .88f else 1f, label = "shutter")
