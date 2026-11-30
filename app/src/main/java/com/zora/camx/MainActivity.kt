@@ -1,0 +1,346 @@
+package com.zora.camx
+
+import android.Manifest
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.Surface
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FlashAuto
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+private val Ink = Color(0xFF07111D)
+private val Cyan = Color(0xFF79E8F5)
+private val Glass = Color(0xB31A2B3A)
+private val White = Color(0xFFF4FAFF)
+
+class MainActivity : ComponentActivity() {
+    private lateinit var cameraExecutor: ExecutorService
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        cameraExecutor = Executors.newSingleThreadExecutor()
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.decorView.systemUiVisibility = (android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+        setContent { CamXApp(cameraExecutor) }
+    }
+
+    override fun onDestroy() {
+        if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
+        super.onDestroy()
+    }
+}
+
+@Composable
+private fun CamXApp(executor: ExecutorService) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    var hasMicPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        hasPermission = result[Manifest.permission.CAMERA] == true
+        hasMicPermission = result[Manifest.permission.RECORD_AUDIO] == true
+    }
+
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    var recording by remember { mutableStateOf<Recording?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf("FOTO") }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var minZoom by remember { mutableFloatStateOf(1f) }
+    var flash by remember { mutableStateOf(false) }
+    var stabilizer by remember { mutableStateOf(true) }
+    var infoOpen by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Siap mengambil gambar") }
+    var livePhoto by remember { mutableStateOf(false) }
+
+    fun bindCamera(view: PreviewView, useStabilizer: Boolean) {
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener({
+            try {
+                val provider = future.get()
+                val previewBuilder = Preview.Builder()
+                if (useStabilizer) {
+                    Camera2Interop.Extender(previewBuilder).setCaptureRequestOption(
+                        android.hardware.camera2.CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                        android.hardware.camera2.CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+                    )
+                }
+                val preview = previewBuilder.build().also { it.setSurfaceProvider(view.surfaceProvider) }
+                val capture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setJpegQuality(100)
+                    .build()
+                val recorder = Recorder.Builder()
+                    .setQualitySelector(QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
+                    .build()
+                val video = VideoCapture.withOutput(recorder)
+                provider.unbindAll()
+                val bound = provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, video)
+                camera = bound
+                imageCapture = capture
+                videoCapture = video
+                minZoom = bound.cameraInfo.zoomState.value?.minZoomRatio ?: 1f
+                zoom = 1f
+                status = "Kamera aktif"
+            } catch (e: Exception) {
+                status = "Kamera tidak dapat dimulai"
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    LaunchedEffect(hasPermission, previewView, stabilizer) {
+        val view = previewView
+        if (hasPermission && view != null) bindCamera(view, stabilizer)
+    }
+
+    fun takePhoto(isLive: Boolean = false) {
+        val capture = imageCapture ?: return
+        val name = "CAMX_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CAM X")
+        }
+        val options = ImageCapture.OutputFileOptions.Builder(
+            context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+        ).build()
+        capture.flashMode = if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        capture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                status = if (isLive) "Live Photo tersimpan" else "Foto tersimpan"
+            }
+            override fun onError(exception: ImageCaptureException) {
+                status = "Gagal menyimpan foto"
+            }
+        })
+    }
+
+    fun startVideo(live: Boolean = false) {
+        val capture = videoCapture ?: return
+        val name = (if (live) "LIVE_" else "VIDEO_") + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CAM X")
+        }
+        val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .setContentValues(values).build()
+        var pending = capture.output.prepareRecording(context, output)
+        if (hasMicPermission) pending = pending.withAudioEnabled()
+        recording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+            when (event) {
+                is VideoRecordEvent.Start -> { isRecording = true; status = if (live) "Merekam Live Photo…" else "Merekam video…" }
+                is VideoRecordEvent.Finalize -> {
+                    isRecording = false
+                    recording = null
+                    status = if (event.hasError()) "Video gagal disimpan" else "Video tersimpan"
+                }
+            }
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Ink, primary = Cyan, onBackground = White)) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF142638), Ink, Color.Black)))) {
+            if (hasPermission) {
+                AndroidView(
+                    factory = { ctx -> PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE; previewView = this } },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Column(Modifier.align(Alignment.Center).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("CAM X", color = White, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                    Text("Izinkan akses kamera untuk mulai memotret", color = White.copy(alpha = .7f))
+                    Spacer(Modifier.height(18.dp))
+                    GlassButton("IZINKAN KAMERA") { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
+                }
+            }
+
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.55f), Color.Transparent, Color.Transparent, Color.Black.copy(.78f)))))
+
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("CAM X", color = White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                    Text("MOBILE CAMERA", color = Cyan.copy(.9f), fontSize = 9.sp, letterSpacing = 2.5.sp)
+                }
+                GlassIcon(Icons.Default.FlashAuto, "Flash") { flash = !flash }
+                Spacer(Modifier.width(9.dp))
+                GlassIcon(Icons.Default.Info, "Info") { infoOpen = true }
+            }
+
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(0.6f, 1f, 2f).forEach { factor ->
+                        val available = factor >= minZoom - .02f
+                        val selected = kotlin.math.abs(zoom - factor) < .08f
+                        Box(
+                            Modifier.background(if (selected) Cyan.copy(.25f) else Glass, CircleShape)
+                                .border(1.dp, if (selected) Cyan.copy(.8f) else White.copy(.14f), CircleShape)
+                                .clickable(enabled = available) {
+                                    val target = if (factor < minZoom) minZoom else factor
+                                    camera?.cameraControl?.setZoomRatio(target)
+                                    zoom = target
+                                    if (!available) status = "0,6× tidak didukung perangkat ini"
+                                }.padding(horizontal = 15.dp, vertical = 9.dp)
+                        ) { Text(if (factor == .6f) "0,6×" else "${factor.toInt()}×", color = if (selected) Cyan else White.copy(if (available) .95f else .35f), fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                    }
+                }
+                Spacer(Modifier.height(17.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    GlassIcon(Icons.Default.Settings, "Stabilizer") { stabilizer = !stabilizer; status = if (stabilizer) "Stabilizer aktif (jika didukung)" else "Stabilizer nonaktif" }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Row(Modifier.background(Glass, RoundedCornerShape(30.dp)).border(1.dp, White.copy(.16f), RoundedCornerShape(30.dp)).padding(4.dp)) {
+                            listOf("FOTO", "VIDEO", "LIVE").forEach { item ->
+                                Box(Modifier.background(if (mode == item) Cyan.copy(.22f) else Color.Transparent, RoundedCornerShape(24.dp)).clickable { mode = item }.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                                    Text(item, color = if (mode == item) Cyan else White.copy(.7f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    GlassIcon(if (mode == "VIDEO") Icons.Default.Videocam else Icons.Default.Photo, "Mode") { mode = if (mode == "VIDEO") "FOTO" else "VIDEO" }
+                }
+                Spacer(Modifier.height(17.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Box(Modifier.size(58.dp).background(Glass, CircleShape).border(1.dp, White.copy(.25f), CircleShape), contentAlignment = Alignment.Center) {
+                        Text("HD", color = White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.width(35.dp))
+                    val shutterScale by animateFloatAsState(if (isRecording) .88f else 1f, label = "shutter")
+                    Box(
+                        Modifier.size(82.dp).scale(shutterScale).border(3.dp, White, CircleShape).padding(7.dp)
+                            .background(if (isRecording) Color(0xFFFF5364) else Color.White, CircleShape)
+                            .clickable(enabled = hasPermission) {
+                                when (mode) {
+                                    "FOTO" -> takePhoto()
+                                    "VIDEO" -> if (isRecording) recording?.stop() else {
+                                        if (!hasMicPermission) permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) else startVideo()
+                                    }
+                                    "LIVE" -> {
+                                        if (!hasMicPermission) permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                        else {
+                                            takePhoto(true)
+                                            startVideo(true)
+                                            kotlinx.coroutines.MainScope().launch { delay(2200); recording?.stop() }
+                                        }
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isRecording) Box(Modifier.size(25.dp).background(Color.White, RoundedCornerShape(6.dp)))
+                    }
+                    Spacer(Modifier.width(35.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("4K / HD", color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("AUTO", color = Cyan, fontSize = 9.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(status, color = White.copy(.72f), fontSize = 11.sp)
+            }
+
+            if (infoOpen) {
+                AlertDialog(
+                    onDismissRequest = { infoOpen = false },
+                    containerColor = Color(0xF01B2B3A),
+                    titleContentColor = White,
+                    textContentColor = White.copy(.78f),
+                    title = { Text("CAM X", fontWeight = FontWeight.Bold) },
+                    text = { Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("Info Aplikasi")
+                        Text("CAM X — kamera Android dengan foto berkualitas tinggi, video HD, Live Photo, dan kontrol kamera sesuai dukungan perangkat.")
+                        Divider(color = White.copy(.16f))
+                        Text("Info Developer")
+                        Text("Developer: ZORA")
+                        Text("Package: com.zora.camx")
+                        Text("Versi: 1.0.0")
+                        Text("Fitur 0,6× dan stabilisasi mengikuti kemampuan hardware perangkat.")
+                    } },
+                    confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("TUTUP", color = Cyan) } }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassButton(label: String, onClick: () -> Unit) {
+    Box(Modifier.background(Glass, RoundedCornerShape(28.dp)).border(1.dp, White.copy(.2f), RoundedCornerShape(28.dp)).clickable(onClick = onClick).padding(horizontal = 22.dp, vertical = 13.dp)) {
+        Text(label, color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun GlassIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).background(Glass, CircleShape).border(1.dp, White.copy(.18f), CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = description, tint = White, modifier = Modifier.size(20.dp))
+    }
+}
