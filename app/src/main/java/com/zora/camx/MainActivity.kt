@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -77,6 +78,19 @@ private val Ink = Color(0xFF07111D)
 private val Cyan = Color(0xFF79E8F5)
 private val Glass = Color(0xB31A2B3A)
 private val White = Color(0xFFF4FAFF)
+
+/** Layered glass treatment: soft shadow, cool translucent gradient and a fine reflective rim. */
+private fun Modifier.liquidGlass(shape: androidx.compose.ui.graphics.Shape, tint: Color = Glass): Modifier =
+    this.shadow(18.dp, shape, clip = false)
+        .background(
+            Brush.linearGradient(
+                listOf(Color.White.copy(alpha = .17f), tint.copy(alpha = .88f), Color(0xAA52758A).copy(alpha = .42f))
+            ), shape
+        )
+        .border(
+            BorderStroke(1.dp, Brush.linearGradient(listOf(Color.White.copy(.48f), Cyan.copy(.24f), Color.White.copy(.08f)))),
+            shape
+        )
 
 class MainActivity : ComponentActivity() {
     private lateinit var cameraExecutor: ExecutorService
@@ -262,7 +276,7 @@ private fun CamXApp(executor: ExecutorService) {
                             .border(1.dp, Cyan.copy(.35f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(Modifier.size(76.dp).background(Glass, CircleShape).border(1.dp, White.copy(.22f), CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(76.dp).liquidGlass(CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.Photo, contentDescription = null, tint = Cyan, modifier = Modifier.size(34.dp))
                         }
                     }
@@ -277,8 +291,7 @@ private fun CamXApp(executor: ExecutorService) {
                     )
                     Spacer(Modifier.height(18.dp))
                     Column(
-                        Modifier.fillMaxWidth().background(Glass, RoundedCornerShape(22.dp))
-                            .border(1.dp, White.copy(.14f), RoundedCornerShape(22.dp)).padding(16.dp),
+                        Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(22.dp)).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -323,8 +336,8 @@ private fun CamXApp(executor: ExecutorService) {
                         val available = factor >= minZoom - .02f
                         val selected = kotlin.math.abs(zoom - factor) < .08f
                         Box(
-                            Modifier.background(if (selected) Cyan.copy(.25f) else Glass, CircleShape)
-                                .border(1.dp, if (selected) Cyan.copy(.8f) else White.copy(.14f), CircleShape)
+                            Modifier.liquidGlass(CircleShape, if (selected) Color(0xCC1D5667) else Glass)
+                                .then(if (selected) Modifier.border(1.dp, Cyan.copy(.75f), CircleShape) else Modifier)
                                 .clickable(enabled = available) {
                                     val target = if (factor < minZoom) minZoom else factor
                                     camera?.cameraControl?.setZoomRatio(target)
@@ -338,7 +351,7 @@ private fun CamXApp(executor: ExecutorService) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     GlassIcon(Icons.Default.Settings, "Stabilizer") { stabilizer = !stabilizer; status = if (stabilizer) "Stabilizer aktif (jika didukung)" else "Stabilizer nonaktif" }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Row(Modifier.animateContentSize().background(Glass, RoundedCornerShape(30.dp)).border(1.dp, White.copy(.16f), RoundedCornerShape(30.dp)).padding(4.dp)) {
+                        Row(Modifier.animateContentSize().liquidGlass(RoundedCornerShape(30.dp)).padding(4.dp)) {
                             listOf("FOTO", "VIDEO", "LIVE").forEach { item ->
                                 Box(Modifier.background(if (mode == item) Cyan.copy(.22f) else Color.Transparent, RoundedCornerShape(24.dp)).clickable { mode = item }.padding(horizontal = 14.dp, vertical = 9.dp)) {
                                     Text(item, color = if (mode == item) Cyan else White.copy(.7f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -352,8 +365,7 @@ private fun CamXApp(executor: ExecutorService) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     Box {
                         Box(
-                            Modifier.background(Glass, RoundedCornerShape(18.dp))
-                                .border(1.dp, Cyan.copy(.42f), RoundedCornerShape(18.dp))
+                            Modifier.liquidGlass(RoundedCornerShape(18.dp))
                                 .clickable { qualityMenu = true }
                                 .padding(horizontal = 15.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center
@@ -447,14 +459,14 @@ private fun CamXApp(executor: ExecutorService) {
 
 @Composable
 private fun GlassButton(label: String, onClick: () -> Unit) {
-    Box(Modifier.background(Glass, RoundedCornerShape(28.dp)).border(1.dp, White.copy(.2f), RoundedCornerShape(28.dp)).clickable(onClick = onClick).padding(horizontal = 22.dp, vertical = 13.dp)) {
+    Box(Modifier.liquidGlass(RoundedCornerShape(28.dp)).clickable(onClick = onClick).padding(horizontal = 22.dp, vertical = 13.dp)) {
         Text(label, color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
 }
 
 @Composable
 private fun GlassIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).background(Glass, CircleShape).border(1.dp, White.copy(.18f), CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(44.dp).liquidGlass(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = description, tint = White, modifier = Modifier.size(20.dp))
     }
 }
