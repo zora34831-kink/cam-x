@@ -252,11 +252,56 @@ private fun CamXApp(executor: ExecutorService) {
                     }
                 )
             } else {
-                Column(Modifier.align(Alignment.Center).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("CAM X", color = White, fontSize = 34.sp, fontWeight = FontWeight.Black)
-                    Text("Izinkan akses kamera untuk mulai memotret", color = White.copy(alpha = .7f))
+                Column(
+                    Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier.size(116.dp)
+                            .background(Brush.radialGradient(listOf(Cyan.copy(.30f), Color(0x332A6175), Color.Transparent)), CircleShape)
+                            .border(1.dp, Cyan.copy(.35f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(Modifier.size(76.dp).background(Glass, CircleShape).border(1.dp, White.copy(.22f), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Photo, contentDescription = null, tint = Cyan, modifier = Modifier.size(34.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(28.dp))
+                    Text("CAM X", color = White, fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("KAMERA SIAP DIGUNAKAN", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Izinkan akses kamera agar CAM X dapat menampilkan pratinjau dan mengambil foto.",
+                        color = White.copy(.76f), fontSize = 14.sp, lineHeight = 21.sp
+                    )
                     Spacer(Modifier.height(18.dp))
-                    GlassButton("IZINKAN KAMERA") { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
+                    Column(
+                        Modifier.fillMaxWidth().background(Glass, RoundedCornerShape(22.dp))
+                            .border(1.dp, White.copy(.14f), RoundedCornerShape(22.dp)).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Photo, contentDescription = null, tint = Cyan)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text("Kamera", color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Untuk pratinjau, foto, dan video.", color = White.copy(.62f), fontSize = 11.sp)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Videocam, contentDescription = null, tint = Cyan)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text("Mikrofon", color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Diminta nanti hanya saat merekam audio video.", color = White.copy(.62f), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(22.dp))
+                    GlassButton("LANJUTKAN  →") { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA)) }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Izin dapat diubah kapan saja melalui Pengaturan Android.", color = White.copy(.42f), fontSize = 10.sp)
                 }
             }
 
