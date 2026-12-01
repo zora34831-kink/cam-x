@@ -34,6 +34,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -148,6 +149,10 @@ private fun CamXApp(executor: ExecutorService) {
     var livePhoto by remember { mutableStateOf(false) }
     var qualityProfile by remember { mutableStateOf("HD") }
     var qualityMenu by remember { mutableStateOf(false) }
+    var gridEnabled by remember { mutableStateOf(false) }
+    var timerSeconds by remember { mutableIntStateOf(0) }
+    var exposureIndex by remember { mutableIntStateOf(0) }
+    var useFrontCamera by remember { mutableStateOf(false) }
 
     fun bindCamera(view: PreviewView, useStabilizer: Boolean) {
         val future = ProcessCameraProvider.getInstance(context)
@@ -185,7 +190,8 @@ private fun CamXApp(executor: ExecutorService) {
                     .build()
                 val video = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
-                val bound = provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, video)
+                val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                val bound = provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, video)
                 camera = bound
                 imageCapture = capture
                 videoCapture = video
@@ -199,7 +205,7 @@ private fun CamXApp(executor: ExecutorService) {
         }, ContextCompat.getMainExecutor(context))
     }
 
-    LaunchedEffect(hasPermission, previewView, stabilizer, qualityProfile) {
+    LaunchedEffect(hasPermission, previewView, stabilizer, qualityProfile, useFrontCamera) {
         val view = previewView
         if (hasPermission && view != null) bindCamera(view, stabilizer)
     }
@@ -295,7 +301,7 @@ private fun CamXApp(executor: ExecutorService) {
                 )
             } else {
                 Column(
-                    Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 26.dp),
+                    Modifier.align(Alignment.Center).fillMaxWidth().safeDrawingPadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 26.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
@@ -346,6 +352,18 @@ private fun CamXApp(executor: ExecutorService) {
                 }
             }
 
+            if (hasPermission) {
+                if (gridEnabled) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val lineColor = Color.White.copy(alpha = .48f)
+                        for (i in 1..2) {
+                            val x = size.width * i / 3f
+                            val y = size.height * i / 3f
+                            drawLine(lineColor, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), 1.dp.toPx())
+                            drawLine(lineColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx())
+                        }
+                    }
+                }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.55f), Color.Transparent, Color.Transparent, Color.Black.copy(.78f)))))
 
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -374,6 +392,27 @@ private fun CamXApp(executor: ExecutorService) {
                                 }.padding(horizontal = 15.dp, vertical = 9.dp)
                         ) { Text(if (factor == .6f) "0,6×" else "${factor.toInt()}×", color = if (selected) Cyan else White.copy(if (available) .95f else .35f), fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                     }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("ZOOM", color = White.copy(.62f), fontSize = 9.sp, modifier = Modifier.width(42.dp))
+                    Slider(value = zoom.coerceIn(minZoom, maxZoom), onValueChange = { value -> zoom = value; camera?.cameraControl?.setZoomRatio(value) }, valueRange = minZoom..maxZoom, modifier = Modifier.weight(1f), colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Cyan, inactiveTrackColor = White.copy(.25f)))
+                    Text(String.format(Locale.US, "%.1f×", zoom), color = Cyan, fontSize = 11.sp, modifier = Modifier.width(44.dp))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlassButton(if (gridEnabled) "GRID ON" else "GRID") { gridEnabled = !gridEnabled }
+                    GlassButton(if (timerSeconds == 0) "TIMER OFF" else "TIMER ${timerSeconds}s") { timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 } }
+                    GlassButton(if (useFrontCamera) "DEPAN" else "BELAKANG") { useFrontCamera = !useFrontCamera }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("EV", color = White.copy(.7f), fontSize = 10.sp)
+                    Slider(value = exposureIndex.toFloat(), onValueChange = { v ->
+                        val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
+                        exposureIndex = v.toInt().coerceIn(range?.lower ?: -2, range?.upper ?: 2)
+                        camera?.cameraControl?.setExposureCompensationIndex(exposureIndex)
+                    }, valueRange = -2f..2f, modifier = Modifier.weight(1f), colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Cyan, inactiveTrackColor = White.copy(.25f)))
+                    Text(if (exposureIndex > 0) "+$exposureIndex" else "$exposureIndex", color = Cyan, fontSize = 10.sp)
                 }
                 Spacer(Modifier.height(17.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -433,7 +472,12 @@ private fun CamXApp(executor: ExecutorService) {
                             .background(if (isRecording) Color(0xFFFF5364) else Color.White, CircleShape)
                             .clickable(enabled = hasPermission) {
                                 when (mode) {
-                                    "FOTO" -> takePhoto()
+                                    "FOTO" -> {
+                                        if (timerSeconds > 0) {
+                                            status = "Foto dalam ${timerSeconds} detik…"
+                                            uiScope.launch { delay(timerSeconds * 1000L); takePhoto() }
+                                        } else takePhoto()
+                                    }
                                     "VIDEO" -> if (isRecording) recording?.stop() else {
                                         if (!hasMicPermission) permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) else startVideo()
                                     }
@@ -480,6 +524,7 @@ private fun CamXApp(executor: ExecutorService) {
                     } },
                     confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("TUTUP", color = Cyan) } }
                 )
+            }
             }
         }
     }
