@@ -39,6 +39,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -136,6 +137,9 @@ private fun CamXApp(executor: ExecutorService) {
     var mode by remember { mutableStateOf("FOTO") }
     var zoom by remember { mutableFloatStateOf(1f) }
     var minZoom by remember { mutableFloatStateOf(1f) }
+    var maxZoom by remember { mutableFloatStateOf(8f) }
+    var liveReady by remember { mutableStateOf(false) }
+    val uiScope = rememberCoroutineScope()
     var flash by remember { mutableStateOf(false) }
     var stabilizer by remember { mutableStateOf(true) }
     var infoOpen by remember { mutableStateOf(false) }
@@ -185,12 +189,26 @@ private fun CamXApp(executor: ExecutorService) {
                 imageCapture = capture
                 videoCapture = video
                 minZoom = bound.cameraInfo.zoomState.value?.minZoomRatio ?: 1f
+                maxZoom = bound.cameraInfo.zoomState.value?.maxZoomRatio ?: 8f
                 zoom = 1f
                 status = "Kamera aktif"
             } catch (e: Exception) {
                 status = "Kamera tidak dapat dimulai"
             }
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    LaunchedEffect(mode, hasPermission) {
+        liveReady = false
+        if (mode == "LIVE" && hasPermission) {
+            delay(250)
+            startVideo(true)
+            delay(1600)
+            liveReady = isRecording
+            if (liveReady) status = "Live Photo siap — ambil gambar"
+        } else if (isRecording && mode != "VIDEO") {
+            recording?.stop()
+        }
     }
 
     LaunchedEffect(hasPermission, previewView, stabilizer, qualityProfile) {
@@ -249,7 +267,16 @@ private fun CamXApp(executor: ExecutorService) {
             if (hasPermission) {
                 AndroidView(
                     factory = { ctx -> PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE; previewView = this } },
-                    modifier = Modifier.fillMaxSize().pointerInput(mode) {
+                    modifier = Modifier.fillMaxSize()
+                        .pointerInput(camera, minZoom, maxZoom) {
+                            detectTransformGestures { _, _, zoomChange, _ ->
+                                val current = camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: zoom
+                                val next = (current * zoomChange).coerceIn(minZoom, maxZoom)
+                                camera?.cameraControl?.setZoomRatio(next)
+                                zoom = next
+                            }
+                        }
+                        .pointerInput(mode) {
                         var drag = 0f
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { _, amount -> drag += amount },
@@ -330,7 +357,7 @@ private fun CamXApp(executor: ExecutorService) {
                 GlassIcon(Icons.Default.Info, "Info") { infoOpen = true }
             }
 
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf(0.6f, 1f, 2f).forEach { factor ->
                         val available = factor >= minZoom - .02f
@@ -401,7 +428,7 @@ private fun CamXApp(executor: ExecutorService) {
                     Spacer(Modifier.width(35.dp))
                     val shutterScale by animateFloatAsState(if (isRecording) .88f else 1f, label = "shutter")
                     Box(
-                        Modifier.size(82.dp).scale(shutterScale).border(3.dp, White, CircleShape).padding(7.dp)
+                        Modifier.size(82.dp).scale(shutterScale).border(3.dp, if (mode == "LIVE" && liveReady) Cyan else White, CircleShape).padding(7.dp)
                             .background(if (isRecording) Color(0xFFFF5364) else Color.White, CircleShape)
                             .clickable(enabled = hasPermission) {
                                 when (mode) {
@@ -410,18 +437,18 @@ private fun CamXApp(executor: ExecutorService) {
                                         if (!hasMicPermission) permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) else startVideo()
                                     }
                                     "LIVE" -> {
-                                        if (!hasMicPermission) permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
-                                        else {
+                                        if (liveReady && isRecording) {
                                             takePhoto(true)
-                                            startVideo(true)
-                                            kotlinx.coroutines.MainScope().launch { delay(2200); recording?.stop() }
-                                        }
+                                            status = "Menyimpan Live Photo…"
+                                            uiScope.launch { delay(1600); recording?.stop() }
+                                            liveReady = false
+                                        } else status = "Tunggu sebentar untuk merekam momen sebelum foto"
                                     }
                                 }
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isRecording) Box(Modifier.size(25.dp).background(Color.White, RoundedCornerShape(6.dp)))
+                        if (isRecording && mode == "VIDEO") Box(Modifier.size(25.dp).background(Color.White, RoundedCornerShape(6.dp)))
                     }
                     Spacer(Modifier.width(35.dp))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -430,7 +457,7 @@ private fun CamXApp(executor: ExecutorService) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(status, color = White.copy(.72f), fontSize = 11.sp)
+                Text(if (mode == "LIVE" && !liveReady) "MENYIAPKAN LIVE PHOTO…" else status, color = White.copy(.72f), fontSize = 11.sp)
             }
 
             if (infoOpen) {
