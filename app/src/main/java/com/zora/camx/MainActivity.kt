@@ -38,6 +38,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -198,19 +199,6 @@ private fun CamXApp(executor: ExecutorService) {
         }, ContextCompat.getMainExecutor(context))
     }
 
-    LaunchedEffect(mode, hasPermission) {
-        liveReady = false
-        if (mode == "LIVE" && hasPermission) {
-            delay(250)
-            startVideo(true)
-            delay(1600)
-            liveReady = isRecording
-            if (liveReady) status = "Live Photo siap — ambil gambar"
-        } else if (isRecording && mode != "VIDEO") {
-            recording?.stop()
-        }
-    }
-
     LaunchedEffect(hasPermission, previewView, stabilizer, qualityProfile) {
         val view = previewView
         if (hasPermission && view != null) bindCamera(view, stabilizer)
@@ -259,6 +247,19 @@ private fun CamXApp(executor: ExecutorService) {
                     status = if (event.hasError()) "Video gagal disimpan" else "Video tersimpan"
                 }
             }
+        }
+    }
+
+    LaunchedEffect(mode, hasPermission) {
+        liveReady = false
+        if (mode == "LIVE" && hasPermission) {
+            delay(250)
+            startVideo(true)
+            delay(1600)
+            liveReady = isRecording
+            if (liveReady) status = "Live Photo siap — ambil gambar"
+        } else if (isRecording && mode != "VIDEO") {
+            recording?.stop()
         }
     }
 
